@@ -378,8 +378,8 @@ config = DEFAULTS
 ```
 
 Auto-detection order for values:
-- **Username**: gh CLI config → git config user.name → error
-- **Token**: GITHUB_TOKEN → GH_TOKEN → gh CLI config → ~/.stkrc → error
+- **Username**: `gh api user` → gh config file → git config user.name → error
+- **Token**: GITHUB_TOKEN → GH_TOKEN → `gh auth token` → gh config file → ~/.stkrc → error
 - **Target branch**: remote HEAD → main → master → error
 - **Owner/repo**: parsed from git remote URL (SSH or HTTPS format)
 

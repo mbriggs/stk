@@ -151,7 +151,7 @@ username: your-github-username  # Auto-detected from gh CLI or git config
 github_token: ghp_xxxx          # Optional if using gh CLI
 ```
 
-**Auto-detection:** Username is detected from `gh` CLI → git config → config file.
+**Auto-detection:** Username is detected from `gh api user` → gh config file → git config → config file.
 
 ### Repo Config (`.stk.yml`)
 
@@ -170,8 +170,9 @@ merge_comment: /merge        # Comment to post when merge_action: comment
 Token is loaded from (in order):
 1. `GITHUB_TOKEN` environment variable
 2. `GH_TOKEN` environment variable
-3. `~/.config/gh/hosts.yml` (gh CLI config)
-4. `github_token` in `~/.stkrc`
+3. `gh auth token` (works with keyring, file, or any gh auth backend)
+4. `~/.config/gh/hosts.yml` (fallback for older gh versions)
+5. `github_token` in `~/.stkrc`
 
 Token needs `repo` scope for private repositories.
 

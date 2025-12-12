@@ -125,7 +125,11 @@ module Stk
     end
 
     def detect_username
-      # Try gh config
+      # Try gh CLI (works with any auth storage backend)
+      output, status = Open3.capture2('gh', 'api', 'user', '-q', '.login')
+      return output.strip if status.success? && !output.strip.empty?
+
+      # Fallback: try gh config file
       gh_config = File.expand_path('~/.config/gh/hosts.yml')
       if File.exist?(gh_config)
         content = File.read(gh_config)
@@ -134,7 +138,7 @@ module Stk
         return user if user
       end
 
-      # Try git config (safe - no user input in command)
+      # Fallback: try git config (safe - no user input in command)
       output, status = Open3.capture2('git', 'config', 'user.name')
       if status.success?
         git_user = output.strip
@@ -149,7 +153,11 @@ module Stk
       return ENV['GITHUB_TOKEN'] if ENV['GITHUB_TOKEN']
       return ENV['GH_TOKEN'] if ENV['GH_TOKEN']
 
-      # 2. gh CLI config
+      # 2. gh CLI (works with any auth storage backend - keyring, file, etc.)
+      output, status = Open3.capture2('gh', 'auth', 'token')
+      return output.strip if status.success? && !output.strip.empty?
+
+      # 3. gh CLI config file (fallback for older gh versions)
       gh_config = File.expand_path('~/.config/gh/hosts.yml')
       if File.exist?(gh_config)
         content = File.read(gh_config)
