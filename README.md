@@ -2,6 +2,12 @@
 
 A CLI tool for managing stacked pull requests on GitHub. Each commit in your local branch becomes a separate PR, with proper dependency chains.
 
+## Before You Start
+
+If you're looking for a stacked PR tool, you should probably use **[spr](https://ejoffe.github.io/spr/)**. It's a well-designed, battle-tested tool with excellent tradeoffs and active maintenance.
+
+stk exists because I wanted something I could fully control and customize for my specific workflows. If you have similar needs, feel free to use or fork this project. Otherwise, spr is the better choice for most users.
+
 ## Why Stacked PRs?
 
 Instead of one large PR, stacked PRs let you:
