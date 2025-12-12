@@ -1,6 +1,6 @@
 # Algorithms and Key Logic
 
-This document describes the core algorithms and logic in stk.
+Core algorithms in stk, with code references for each.
 
 ## Commit Ordering
 
@@ -19,9 +19,9 @@ This matches git log `--reverse` output and the natural PR dependency order (PR 
 
 ## Commit Hash Lifecycle
 
-A commit starts as a simple hash and accumulates fields as it flows through the system:
+Commits accumulate fields as they flow through the system:
 
-### Stage 1: Git.log (`git.rb:36-42`)
+### Stage 1: From Git.log
 
 Raw commit data from git:
 
@@ -33,7 +33,7 @@ Raw commit data from git:
 }
 ```
 
-### Stage 2: get_local_commits_with_wip_info (`stack.rb:353-393`)
+### Stage 2: After get_local_commits_with_wip_info
 
 Branch info added:
 
@@ -47,7 +47,7 @@ Branch info added:
 }
 ```
 
-### Stage 3: update - before PR creation (`stack.rb:35-37`)
+### Stage 3: During update (before PR creation)
 
 Existing PR reference added (if any):
 
@@ -58,7 +58,7 @@ Existing PR reference added (if any):
 }
 ```
 
-### Stage 4: update - after PR creation (`stack.rb:87-94`)
+### Stage 4: During update (after PR creation)
 
 PR now attached:
 
@@ -69,7 +69,7 @@ PR now attached:
 }
 ```
 
-### Stage 5: status (`stack.rb:62-72`)
+### Stage 5: After status
 
 PR status info added:
 
@@ -104,6 +104,9 @@ Commit titles are converted to branch-safe slugs:
 
 ```ruby
 def slugify(title)
+  # Handle nil/empty - generate random name
+  return "untitled-#{SecureRandom.hex(4)}" if title.nil? || title.strip.empty?
+
   title
     .unicode_normalize(:nfkd)           # Decompose unicode (é → e)
     .encode('ASCII', fallback: ->(_) { '' })  # Drop non-ASCII
@@ -113,6 +116,7 @@ def slugify(title)
     .gsub(/-+/, '-')                    # Collapse multiple hyphens
     .gsub(/^-|-$/, '')                  # Trim leading/trailing
     .slice(0, 50)                       # Limit length
+    .then { |s| s.empty? ? "untitled-#{SecureRandom.hex(4)}" : s }
 end
 ```
 
@@ -120,7 +124,12 @@ Full branch name: `{username}/{target_branch}/{slug}`
 
 Example: `mbriggs/main/add-user-authentication`
 
-**Location**: `stack.rb:494-508`
+**Edge cases:**
+- Nil or whitespace-only titles → `untitled-a1b2c3d4` (random hex)
+- All special characters removed → `untitled-a1b2c3d4`
+- Full branch name > 200 chars → raises `ValidationError`
+
+**Location**: `Stack#slugify` method in `stack.rb`
 
 ## WIP Detection
 
@@ -140,7 +149,7 @@ When a WIP commit is found:
 2. The WIP commit and everything after it are ignored
 3. User sees a message about the WIP stoppage
 
-**Location**: `stack.rb:398-401`
+**Location**: `Stack#wip_commit?` method in `stack.rb`
 
 ## Stack Reordering Detection
 
@@ -164,9 +173,9 @@ def commits_reordered?(local_commits, pr_by_branch)
 end
 ```
 
-If reordered, all PRs are first flattened to target_branch, then re-chained in the new order. This avoids GitHub API conflicts when changing base branches.
+If reordered, all PRs are first flattened to target_branch, then re-chained in the new order. This avoids GitHub API conflicts when changing base branches in a cycle.
 
-**Location**: `stack.rb:403-419`
+**Location**: `Stack#commits_reordered?` method in `stack.rb`
 
 ## PR Base Chain Management
 
@@ -183,11 +192,12 @@ PR #3 (add-views)        base: add-controller
 ```
 
 During update:
-1. Push all branches atomically
+1. Push all branches atomically with `--force` (rebased commits)
 2. If reordered: flatten all PRs to target_branch first
 3. Create/update PRs in order, setting each base to previous branch
+4. Track all changes in `RollbackState` for atomic recovery on failure
 
-**Location**: `stack.rb:72-98`
+**Location**: `Stack#update` method in `stack.rb`
 
 ## Orphan PR Detection
 
@@ -203,9 +213,9 @@ This happens when:
 - A commit title changes (new slug = new branch)
 - Work is abandoned
 
-Orphaned PRs can be closed automatically (`--force`) or prompted interactively.
+Orphaned PRs can be closed automatically (`--force`) or prompted interactively via `Stk.handle_orphaned_prs`.
 
-**Location**: `stack.rb:435-467`
+**Location**: `Stack#find_orphaned_prs` and `Stk.handle_orphaned_prs` in `stack.rb` / `stk.rb`
 
 ## Collision Detection
 
@@ -226,7 +236,7 @@ end
 This can happen with similar commit titles:
 - "Add tests" and "Add Tests" both → `add-tests`
 
-**Location**: `stack.rb:421-432`
+**Location**: `Stack#check_collisions!` method in `stack.rb`
 
 ## PR Status Aggregation
 
@@ -260,7 +270,7 @@ Maps GitHub's `mergeable_state` to our states:
 - `blocked` → `:blocked`
 - other → `false`
 
-**Location**: `providers/github.rb:113-168`
+**Location**: `GitHubProvider#pr_status` method in `providers/github.rb`
 
 ## Stack Status Calculation
 
@@ -276,11 +286,11 @@ end
 
 A PR can only be merged when:
 1. Its own checks pass
-2. It has approval (warning only)
-3. No conflicts
+2. It has approval (warning only, not blocking)
+3. No merge conflicts
 4. All PRs below it are mergeable
 
-**Location**: `stk.rb:47-52`
+**Location**: `Stk.format_status_icon` in `stk.rb`
 
 ## Merge Order Enforcement
 
@@ -298,7 +308,7 @@ end
 
 This ensures the dependency chain is respected. You can't merge PR #3 until PRs #1 and #2 are merged.
 
-**Location**: `stack.rb:178-189`
+**Location**: `Stack#merge` method in `stack.rb`
 
 ## PR Body Stack Formatting
 
@@ -331,7 +341,9 @@ Output:
 ⚠️ *Part of a stack created by stk. Do not merge manually using the UI.*
 ```
 
-**Location**: `stack.rb:524-545`
+**Note:** Single-commit stacks don't get the stack section added.
+
+**Location**: `Stack#format_body_with_stack` and `Stack#format_stack_markdown` methods in `stack.rb`
 
 ## Reference Updates on Rename
 
@@ -353,7 +365,7 @@ end
 
 The regex `(?!\d)` prevents replacing `#12` within `#123`.
 
-**Location**: `stack.rb:470-492`
+**Location**: `Stack#update_stack_references` method in `stack.rb`
 
 ## Configuration Resolution
 
@@ -369,9 +381,9 @@ Auto-detection order for values:
 - **Username**: gh CLI config → git config user.name → error
 - **Token**: GITHUB_TOKEN → GH_TOKEN → gh CLI config → ~/.stkrc → error
 - **Target branch**: remote HEAD → main → master → error
-- **Owner/repo**: parsed from git remote URL
+- **Owner/repo**: parsed from git remote URL (SSH or HTTPS format)
 
-**Location**: `config.rb:33-60`
+**Location**: `Config#initialize` and `Config#detect_*` methods in `config.rb`
 
 ## Git Input Validation
 
@@ -391,4 +403,30 @@ end
 Allows: `main`, `feature/foo`, `v1.0.0`
 Blocks: `; rm -rf`, `--version`, `foo..bar`
 
-**Location**: `git.rb:149-155`
+Additional validation for refspecs (`validate_refspec!`) handles:
+- SHA validation (40-char hex)
+- `refs/heads/` path traversal prevention
+- Empty components (for delete operations like `:branch`)
+
+**Location**: `Git.validate_ref!` and `Git.validate_refspec!` methods in `git.rb`
+
+## Rollback on Update Failure
+
+If any GitHub API call fails during update, partial changes are rolled back:
+
+```ruby
+class RollbackState
+  attr_accessor :pushed_branches   # [branch, ...] - new branches to delete
+  attr_accessor :created_prs       # [[number, branch], ...] - PRs to close
+  attr_accessor :base_changes      # [[pr_number, old_base], ...] - bases to restore
+end
+```
+
+Rollback executes in reverse order:
+1. Restore original base refs for modified PRs
+2. Close newly created PRs
+3. Delete newly pushed branches
+
+This ensures the stack returns to its pre-update state on any failure.
+
+**Location**: `Stack::RollbackState` class and `Stack#perform_rollback` method in `stack.rb`
